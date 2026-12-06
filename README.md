@@ -2,73 +2,161 @@
 
 **Smart Inventory. Better Business.**
 
-StockPilot is a web-based inventory and business management application designed to help small businesses manage their products, stock, suppliers, customers, purchases, sales, and payments from one place.
+StockPilot is a web-based inventory and business management application designed to help small businesses manage their products, inventory, purchases, sales, suppliers, customers, and payments through a centralized platform.
 
-The project is currently under development. Features, integrations, and deployment are being tested and improved.
+It aims to simplify everyday business operations, improve stock visibility, and provide useful insights into business activities.
 
-## Project Status
+## Live Project
 
-🚧 **In Progress**
+<https://stockpilot-web-lof7.onrender.com>
 
-The core application and backend API have been developed. Frontend integration, deployment configuration, testing, and further improvements are ongoing.
+**Deployment Status: Live and Working**
 
-## Key Features
+## Features
 
-- **Business Management** – Business registration and business profile management.
-- **Authentication** – User authentication and session management.
-- **Role-Based Access** – Admin and staff permissions.
-- **Product Management** – Manage products, categories, and product details.
-- **Inventory Management** – Track stock levels and inventory transactions.
-- **Supplier Management** – Maintain supplier information.
-- **Customer Management** – Maintain customer records.
-- **Purchase Management** – Create and manage purchase orders.
-- **Sales Management** – Record and manage sales.
-- **Payment Management** – Track payment information.
-- **Dashboard and Reports** – View business and inventory information.
-- **Notifications** – Display relevant business notifications.
+### 1. Dashboard
+- Business overview
+- Inventory statistics
+- Stock distribution
+- Business activity summary
+
+### 2. Product Management
+- Add, edit, and manage products
+- Unique SKU and barcode fields
+- Product categorization
+- Purchase and selling prices
+- GST configuration
+- Product descriptions
+
+### 3. Inventory Management
+- Track available stock
+- Monitor low-stock products
+- Record inventory transactions
+- Manage opening stock
+- Maintain stock movement history
+
+### 4. Purchase Management
+- Create purchase orders
+- Manage suppliers
+- Record purchased items
+- Track purchase status
+- Receive stock into inventory
+
+### 5. Sales Management
+- Record customer sales
+- Manage sale items
+- Track sales transactions
+- Update inventory through sales transactions
+
+### 6. Supplier Management
+- Add and manage suppliers
+- Store supplier contact details
+- View supplier information
+
+### 7. Customer Management
+- Maintain customer records
+- Manage customer details
+- Associate customers with sales
+
+### 8. Payment Management
+- Record payment information
+- Track payment status
+- Manage payment records
+
+### 9. Reports and Notifications
+- Business reports
+- Inventory insights
+- Low-stock notifications
+- Business activity notifications
+
+### 10. User and Business Management
+- Business registration
+- User authentication
+- Admin and staff roles
+- Role-based permissions
+- Business profile settings
+- Category management
 
 ## Technology Stack
 
-| Layer | Technologies |
+| Component | Technology |
 |---|---|
-| Frontend | React, Vite, JavaScript |
-| Backend | Python, FastAPI |
+| Frontend | React |
+| Build Tool | Vite |
+| Programming Language | JavaScript |
+| Backend | Python |
+| Backend Framework | FastAPI |
 | Database | PostgreSQL |
 | Database Platform | Supabase |
 | ORM | SQLAlchemy |
-| Migrations | Alembic |
+| Database Migrations | Alembic |
 | Authentication | Supabase Auth |
 | Deployment | Render |
 | Version Control | Git and GitHub |
 
-## Project Architecture
+## Application Architecture
 
-The application follows a frontend-backend architecture.
+StockPilot follows a frontend-backend architecture.
 
-1. The React frontend provides the user interface.
-2. The FastAPI backend handles business logic and API requests.
-3. SQLAlchemy manages database operations.
-4. PostgreSQL stores application data.
-5. Supabase provides database and authentication services.
+- **Frontend:** React provides the interactive user interface.
+- **Backend:** FastAPI handles API requests and business logic.
+- **Database:** PostgreSQL stores business, product, inventory, and transaction information.
+- **ORM:** SQLAlchemy handles database operations.
+- **Authentication:** Supabase Auth manages user authentication.
+- **Deployment:** Render hosts the frontend and backend services.
 
-## Live Deployment
+## Live Application Links
 
-- **Frontend:** https://stockpilot-web-lof7.onrender.com
-- **Backend API:** https://stockpilot-api-rizj.onrender.com
-- **API Documentation:** https://stockpilot-api-rizj.onrender.com/docs
+| Service | URL |
+|---|---|
+| Frontend | https://stockpilot-web-lof7.onrender.com |
+| Backend API | https://stockpilot-api-dm62.onrender.com |
+| API Documentation | https://stockpilot-api-dm62.onrender.com/docs |
+| Health Check | https://stockpilot-api-dm62.onrender.com/health |
 
-*Deployment and frontend-backend connectivity are still being tested.*
+## Project Structure
 
-## Local Setup
+```text
+StockPilot/
+│
+├── backend/
+│   ├── app/
+│   │   ├── routers/
+│   │   ├── models.py
+│   │   ├── schemas.py
+│   │   ├── database.py
+│   │   ├── config.py
+│   │   ├── deps.py
+│   │   ├── security.py
+│   │   └── main.py
+│   │
+│   ├── requirements.txt
+│   ├── .env.example
+│   └── .python-version
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── context/
+│   │   ├── lib/
+│   │   └── pages/
+│   │
+│   ├── package.json
+│   └── .env.example
+│
+└── README.md
+```
+
+## Installation and Setup
 
 ### Prerequisites
 
 - Python 3.12
 - Node.js and npm
 - Git
-- Supabase project
+- Supabase account
 
-### 1. Clone the repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/pavithralakshmiv/StockPilot.git
@@ -94,7 +182,15 @@ Install dependencies:
 pip install -r requirements.txt
 ```
 
-Create a `.env` file inside the backend folder and configure the required database and Supabase environment variables using the provided `.env.example`.
+Create a `.env` file using `backend/.env.example`.
+
+Configure the required environment variables, including:
+
+- DATABASE_URL
+- SUPABASE_URL
+- SUPABASE_JWT_SECRET
+- SUPABASE_SERVICE_KEY
+- CORS_ORIGINS
 
 Start the backend:
 
@@ -102,13 +198,9 @@ Start the backend:
 uvicorn app.main:app --reload
 ```
 
-Backend runs locally at:
+Backend address: `http://127.0.0.1:8000`
 
-`http://127.0.0.1:8000`
-
-API documentation:
-
-`http://127.0.0.1:8000/docs`
+API documentation: `http://127.0.0.1:8000/docs`
 
 ### 3. Frontend Setup
 
@@ -119,7 +211,13 @@ cd frontend
 npm install
 ```
 
-Create a `.env` file using the frontend `.env.example` and configure the required frontend environment variables.
+Create a `.env` file using `frontend/.env.example`.
+
+Configure:
+
+- VITE_API_URL
+- VITE_SUPABASE_URL
+- VITE_SUPABASE_ANON_KEY
 
 Start the frontend:
 
@@ -127,62 +225,34 @@ Start the frontend:
 npm run dev
 ```
 
-Frontend runs locally at:
+Frontend address: `http://localhost:5173`
 
-`http://localhost:5173`
+## Security
 
-## Project Structure
-
-```text
-StockPilot/
-│
-├── backend/
-│   ├── app/
-│   │   ├── routers/
-│   │   ├── models.py
-│   │   ├── schemas.py
-│   │   ├── database.py
-│   │   ├── config.py
-│   │   ├── deps.py
-│   │   └── main.py
-│   ├── requirements.txt
-│   └── .env.example
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── context/
-│   │   ├── lib/
-│   │   └── pages/
-│   ├── package.json
-│   └── .env.example
-│
-└── README.md
-```
-
-## Current Development Focus
-
-- Completing frontend and backend integration.
-- Resolving deployment and CORS configuration.
-- Testing authentication and business registration.
-- Verifying inventory and transaction workflows.
-- Improving application reliability and user experience.
+- Environment variables are used for sensitive configuration.
+- Actual `.env` files should never be committed to GitHub.
+- Database credentials and service-role keys must remain private.
+- Authentication and role-based access control are used to protect business operations.
 
 ## Future Improvements
 
-- Complete end-to-end testing.
-- Improve dashboard and reporting features.
-- Enhance inventory analytics.
-- Improve mobile responsiveness.
-- Further strengthen security and error handling.
+- Complete end-to-end testing of all business workflows
+- Improve dashboard analytics
+- Enhance inventory reporting
+- Further improve mobile responsiveness
+- Strengthen validation and error handling
+- Optimize application performance
 
 ## Author
 
 **Pavithra Lakshmi V**
 
-
 GitHub: https://github.com/pavithralakshmiv
+
+## Project Objective
+
+StockPilot is developed as a practical full-stack software engineering project to explore frontend development, REST API design, database management, authentication, inventory workflows, and cloud deployment.
 
 ---
 
-*StockPilot is an ongoing project developed to explore practical software engineering concepts, API development, database management, authentication, and full-stack application development.*
+**StockPilot – Smart Inventory. Better Business.**
