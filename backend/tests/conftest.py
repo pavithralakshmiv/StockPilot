@@ -1,54 +1,64 @@
+import os
+import time
+import uuid
+
+os.environ["DATABASE_URL"] = "sqlite+pysqlite://"  # in-memory
+os.environ["SUPABASE_JWT_SECRET"] = "test-secret-test-secret-test-secret-123"
+os.environ["CORS_ORIGINS"] = "http://localhost:5173"
+
 import jwt
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app.core import config
+from app.database import engine
+from app.main import app
+from app.models import Base
 
-config.settings.jwt_secret = "test-secret"
+SECRET = os.environ["SUPABASE_JWT_SECRET"]
 
-from app import models  # noqa: E402,F401
-from app.database.connection import Base, get_db  # noqa: E402
-from app.main import app  # noqa: E402
+
+def make_token(user_id=None, email="owner@example.com", exp_in=3600, verified=True):
+    uid = str(user_id or uuid.uuid4())
+    payload = {"sub": uid, "email": email, "aud": "authenticated", "exp": int(time.time()) + exp_in,
+               "user_metadata": {"email_verified": verified}}
+    return jwt.encode(payload, SECRET, algorithm="HS256"), uid
+
+
+@pytest.fixture(autouse=True)
+def fresh_db():
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    yield
 
 
 @pytest.fixture()
 def client():
-    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
-
-    def override():
-        db = Session()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    app.dependency_overrides[get_db] = override
-    yield TestClient(app)
-    app.dependency_overrides.clear()
+    return TestClient(app)
 
 
-def token(uid: str) -> str:
-    return jwt.encode({"sub": uid, "aud": "authenticated"}, "test-secret", algorithm="HS256")
+class Actor:
+    def __init__(self, client, email, business_name=None):
+        self.c = client
+        self.token, self.uid = make_token(email=email)
+        self.email = email
+        self.h = {"Authorization": f"Bearer {self.token}"}
+        if business_name:
+            r = client.post("/api/business", json={"name": business_name, "owner_name": "Owner"}, headers=self.h)
+            assert r.status_code == 201, r.text
+            self.bid = r.json()["business_id"]
+            self.h["X-Business-ID"] = self.bid
 
-
-def auth(uid: str, business_id: int | None = None) -> dict:
-    h = {"Authorization": f"Bearer {token(uid)}"}
-    if business_id:
-        h["X-Business-Id"] = str(business_id)
-    return h
+    def get(self, p, **kw): return self.c.get(p, headers=self.h, **kw)
+    def post(self, p, json=None, **kw): return self.c.post(p, json=json, headers=self.h, **kw)
+    def put(self, p, json=None): return self.c.put(p, json=json, headers=self.h)
+    def delete(self, p): return self.c.delete(p, headers=self.h)
 
 
 @pytest.fixture()
-def shop(client):
-    """Business with an admin ('owner') and a product with 10 units."""
-    bid = client.post("/api/businesses", json={"name": "Test Shop", "owner_name": "Owner"},
-                      headers=auth("owner")).json()["id"]
-    h = auth("owner", bid)
-    p = client.post("/api/products", json={"name": "Mouse", "sku": "M1", "purchase_price": "300",
-                    "selling_price": "500", "min_stock": 3, "opening_quantity": 10}, headers=h).json()
-    return client, bid, h, p
+def owner(client):
+    return Actor(client, "owner@example.com", "Acme Traders")
+
+
+@pytest.fixture()
+def other(client):
+    return Actor(client, "other@example.com", "Other Co")

@@ -1,71 +1,112 @@
-from decimal import Decimal
-
-from sqlalchemy import func, select
-from sqlalchemy.orm import Session
-
-from app.core.errors import DomainError
-from app.models import Business, Payment, Product, Sale, SaleItem
-from app.schemas import SaleIn
-from app.services.common import audit, check_refs, get_owned, money
-from app.services.inventory import apply_movement
+from ..common import ZERO, ApiError, audit, calc_lines, d, notify, pay_status, q2, ser, today_local
+from ..models import Customer, Sale, SaleItem
+from .payments import payment_out
+from .lines import load_lines, next_number
+from .stock import lock_product, move_stock
 
 
-def payment_status(total: Decimal, paid: Decimal) -> str:
-    if paid <= 0 and total > 0:
-        return "UNPAID"
-    return "PAID" if paid >= total else "PARTIAL"
+def _customer(db, ctx, cid):
+    if cid is None:
+        return None
+    c = db.query(Customer).filter(Customer.id == cid, Customer.business_id == ctx.business_id,
+                                  Customer.deleted_at.is_(None)).first()
+    if not c:
+        raise ApiError(404, "customer_not_found", "Customer not found.")
+    return c
 
 
-def create_sale(db: Session, business: Business, user_id: str, data: SaleIn) -> Sale:
-    if data.idempotency_key:  # duplicate-submit protection
-        existing = db.scalar(select(Sale).where(Sale.business_id == business.id,
-                                                Sale.idempotency_key == data.idempotency_key))
-        if existing:
-            return existing
-    try:
-        check_refs(db, business.id, customer_id=data.customer_id)
-        n = db.scalar(select(func.count()).select_from(Sale).where(Sale.business_id == business.id)) or 0
-        sale = Sale(business_id=business.id, customer_id=data.customer_id, invoice_no=f"SI-{n + 1:05d}",
-                    idempotency_key=data.idempotency_key, created_by=user_id)
-        db.add(sale)
-        subtotal = discount = tax = Decimal(0)
-        for it in sorted(data.items, key=lambda i: i.product_id):  # stable lock order avoids deadlocks
-            p: Product = get_owned(db, Product, business.id, it.product_id, lock=True)
-            price = it.unit_price if it.unit_price is not None else p.selling_price
-            gross, d = money(price * it.quantity), money(it.discount)
-            if d > gross:
-                raise DomainError(422, f"Discount exceeds line amount for '{p.name}'")
-            t = money((gross - d) * it.tax_rate / 100)
-            apply_movement(db, business, p, "OUT", it.quantity, user_id, "Sale", sale.invoice_no)
-            sale.items.append(SaleItem(product_id=p.id, quantity=it.quantity, unit_price=price,
-                                       cost_price=p.purchase_price, discount=d, tax_rate=it.tax_rate,
-                                       line_total=gross - d + t))
-            subtotal, discount, tax = subtotal + gross, discount + d, tax + t
-        sale.subtotal, sale.discount_total, sale.tax_total = subtotal, discount, tax
-        sale.total = subtotal - discount + tax
-        paid = money(data.paid_amount)
-        if paid > sale.total:
-            raise DomainError(422, "Payment exceeds invoice total")
-        sale.paid_amount, sale.payment_status = paid, payment_status(sale.total, paid)
-        if paid > 0:
-            sale.payments.append(Payment(business_id=business.id, amount=paid, method=data.payment_method))
-        db.flush()
-        audit(db, business.id, user_id, "SALE_CREATED", "sale", sale.id, total=sale.total)
-        db.commit()  # stock, sale, payment and audit commit atomically
-        return sale
-    except Exception:
-        db.rollback()
-        raise
+def _fill(sale, comp, totals):
+    sale.items.clear()
+    for c in comp:
+        p = c["product"]
+        sale.items.append(SaleItem(product_id=p.id, position=c["position"], sku=p.sku, name=p.name,
+                                   quantity=c["qty"], unit_price=q2(c["unit_price"]), cost_price=p.purchase_price,
+                                   discount=q2(c["discount"]), tax_rate=c["tax_rate"], line_total=c["line_total"]))
+    for k, v in totals.items():
+        setattr(sale, k, v)
 
 
-def record_payment(db: Session, business: Business, user_id: str, sale_id: int, amount, method: str) -> Sale:
-    sale = get_owned(db, Sale, business.id, sale_id, lock=True)
-    amount = money(amount)
-    if amount > sale.total - sale.paid_amount:
-        raise DomainError(422, "Payment exceeds outstanding balance")
-    sale.paid_amount += amount
-    sale.payment_status = payment_status(sale.total, sale.paid_amount)
-    db.add(Payment(business_id=business.id, sale_id=sale.id, amount=amount, method=method))
-    audit(db, business.id, user_id, "PAYMENT", "sale", sale.id, amount=amount)
-    db.commit()
+def _deduct(db, ctx, sale):
+    need = {}
+    for it in sale.items:
+        need[it.product_id] = need.get(it.product_id, ZERO) + d(it.quantity)
+    for pid in sorted(need, key=str):  # stable lock order avoids deadlocks
+        p = lock_product(db, ctx.business_id, pid)
+        move_stock(db, ctx, p, -need[pid], "out", f"Sale {sale.number}", "sale", sale.id)
+
+
+def create_sale(db, ctx, data):
+    _customer(db, ctx, data.customer_id)
+    comp, totals = calc_lines(load_lines(db, ctx, data.items, "selling_price"), ctx.business.default_tax_rate)
+    sale = Sale(business_id=ctx.business_id, customer_id=data.customer_id,
+                number=next_number(db, ctx.business_id, "sale"), status="Draft",
+                sale_date=data.sale_date or today_local(), due_date=data.due_date, notes=data.notes,
+                created_by=ctx.user.id)
+    _fill(sale, comp, totals)
+    db.add(sale)
+    db.flush()
+    if data.status == "Completed":
+        complete_sale(db, ctx, sale)
+    audit(db, ctx, "create", "sale", sale.id, {"number": sale.number, "total": str(sale.total)})
     return sale
+
+
+def get_sale(db, ctx, sid, lock=False):
+    q = db.query(Sale).filter(Sale.id == sid, Sale.business_id == ctx.business_id)
+    if lock:
+        q = q.with_for_update()
+    s = q.first()
+    if not s:
+        raise ApiError(404, "sale_not_found", "Sale not found.")
+    return s
+
+
+def update_sale(db, ctx, sale, data):
+    if sale.status != "Draft":
+        raise ApiError(409, "not_editable", "Only draft sales can be edited.")
+    _customer(db, ctx, data.customer_id)
+    comp, totals = calc_lines(load_lines(db, ctx, data.items, "selling_price"), ctx.business.default_tax_rate)
+    sale.customer_id, sale.notes, sale.due_date = data.customer_id, data.notes, data.due_date
+    if data.sale_date:
+        sale.sale_date = data.sale_date
+    _fill(sale, comp, totals)
+    db.flush()
+    if data.status == "Completed":
+        complete_sale(db, ctx, sale)
+    audit(db, ctx, "update", "sale", sale.id)
+
+
+def complete_sale(db, ctx, sale):
+    if sale.status != "Draft":
+        raise ApiError(409, "invalid_status", "Only draft sales can be completed.")
+    _deduct(db, ctx, sale)  # raises 409 if any line exceeds available stock -> whole transaction rolls back
+    sale.status = "Completed"
+    audit(db, ctx, "complete", "sale", sale.id)
+    notify(db, ctx.business_id, "sale", f"New sale {sale.number}", f"Total ₹{sale.total}", "sale", sale.id)
+
+
+def cancel_sale(db, ctx, sale):
+    if sale.status == "Cancelled":
+        raise ApiError(409, "invalid_status", "Sale is already cancelled.")
+    if d(sale.paid_amount) > 0:
+        raise ApiError(409, "has_payments", "Delete the recorded payments first, then cancel this sale.")
+    if sale.status != "Draft":
+        need = {}
+        for it in sale.items:
+            need[it.product_id] = need.get(it.product_id, ZERO) + d(it.quantity)
+        for pid in sorted(need, key=str):
+            p = lock_product(db, ctx.business_id, pid)
+            move_stock(db, ctx, p, need[pid], "in", f"Sale {sale.number} cancelled", "sale", sale.id)
+    sale.status = "Cancelled"
+    audit(db, ctx, "cancel", "sale", sale.id)
+
+
+def sale_out(sale, detail=False, payments=None):
+    out = ser(sale, customer_name=sale.customer.name if sale.customer else "Walk-in customer",
+              outstanding=d(sale.total) - d(sale.paid_amount), payment_status=pay_status(sale),
+              item_count=len(sale.items))
+    if detail:
+        out["customer"] = ser(sale.customer) if sale.customer else None
+        out["items"] = [ser(i, unit=i.product.unit if i.product else "") for i in sale.items]
+        out["payments"] = [payment_out(p) for p in (payments or [])]
+    return out

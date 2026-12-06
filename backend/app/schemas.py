@@ -1,172 +1,192 @@
-from datetime import datetime
+"""Request validation models (responses are plain dicts so money serialises as JSON numbers)."""
+import re
+from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import List, Literal, Optional
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+EMAIL = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+GSTIN_RE = re.compile(r"^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$")
 
 
-class ORM(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+class In(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="ignore")
 
 
-class BusinessCreate(BaseModel):
+def _gstin(v):
+    if not v:
+        return None
+    v = v.upper()
+    if not GSTIN_RE.match(v):
+        raise ValueError("GSTIN must be 15 characters in the standard format, e.g. 29ABCDE1234F1Z5")
+    return v
+
+
+class BusinessIn(In):
     name: str = Field(min_length=1, max_length=200)
-    owner_name: str = Field(min_length=1, max_length=120)
-    business_type: str | None = None
+    owner_name: str = Field(min_length=1, max_length=200)
+    business_type: Optional[str] = Field(None, max_length=100)
+    phone: Optional[str] = Field(None, max_length=30)
+    email: Optional[str] = Field(None, pattern=EMAIL)
+    address: Optional[str] = None
+    gstin: Optional[str] = None
+
+    @field_validator("gstin")
+    @classmethod
+    def _check_gstin(cls, v):
+        return _gstin(v)
 
 
-class ProductBase(BaseModel):
+class BusinessUpdate(In):
+    name: Optional[str] = Field(None, min_length=1, max_length=200)
+    owner_name: Optional[str] = Field(None, min_length=1, max_length=200)
+    business_type: Optional[str] = Field(None, max_length=100)
+    phone: Optional[str] = Field(None, max_length=30)
+    email: Optional[str] = Field(None, pattern=EMAIL)
+    address: Optional[str] = None
+    gstin: Optional[str] = None
+    currency: Optional[str] = Field(None, min_length=3, max_length=5)
+    date_format: Optional[Literal["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"]] = None
+    invoice_prefix: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9]{1,10}$")
+    po_prefix: Optional[str] = Field(None, pattern=r"^[A-Za-z0-9]{1,10}$")
+    default_tax_rate: Optional[Decimal] = Field(None, ge=0, le=100)
+    low_stock_threshold: Optional[int] = Field(None, ge=0, le=1_000_000)
+    terms: Optional[str] = None
+
+    @field_validator("gstin")
+    @classmethod
+    def _check_gstin(cls, v):
+        return _gstin(v)
+
+
+class ProfileIn(In):
+    full_name: str = Field(min_length=1, max_length=200)
+
+
+class CategoryIn(In):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class ProductBase(In):
     name: str = Field(min_length=1, max_length=200)
-    sku: str = Field(min_length=1, max_length=64)
-    barcode: str | None = None
-    category: str | None = None
-    description: str | None = None
-    unit: str = "pcs"
-    purchase_price: Decimal = Field(default=Decimal(0), ge=0)
-    selling_price: Decimal = Field(default=Decimal(0), ge=0)
-    min_stock: int = Field(default=0, ge=0)
-    supplier_id: int | None = None
-    image_url: str | None = None
+    sku: str = Field(min_length=1, max_length=80)
+    barcode: Optional[str] = Field(None, max_length=80)
+    category_id: Optional[UUID] = None
+    description: Optional[str] = None
+    unit: str = Field("pcs", min_length=1, max_length=20)
+    purchase_price: Decimal = Field(Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    selling_price: Decimal = Field(Decimal("0"), ge=0, max_digits=14, decimal_places=2)
+    tax_rate: Optional[Decimal] = Field(None, ge=0, le=100)
+    min_stock: Decimal = Field(Decimal("0"), ge=0, max_digits=14, decimal_places=3)
+    is_active: bool = True
 
 
 class ProductCreate(ProductBase):
-    opening_quantity: int = Field(default=0, ge=0)
+    opening_stock: Decimal = Field(Decimal("0"), ge=0, max_digits=14, decimal_places=3)
 
 
-class ProductUpdate(BaseModel):  # quantity is deliberately absent: stock only changes via movements
-    name: str | None = None
-    sku: str | None = None
-    barcode: str | None = None
-    category: str | None = None
-    description: str | None = None
-    unit: str | None = None
-    purchase_price: Decimal | None = Field(default=None, ge=0)
-    selling_price: Decimal | None = Field(default=None, ge=0)
-    min_stock: int | None = Field(default=None, ge=0)
-    supplier_id: int | None = None
-    image_url: str | None = None
+class PartyIn(In):
+    name: str = Field(min_length=1, max_length=200)
+    contact_person: Optional[str] = Field(None, max_length=200)
+    phone: Optional[str] = Field(None, pattern=r"^[0-9+()\-\s]{7,20}$")
+    email: Optional[str] = Field(None, pattern=EMAIL)
+    address: Optional[str] = None
+    gstin: Optional[str] = None
+    notes: Optional[str] = None
+
+    @field_validator("gstin")
+    @classmethod
+    def _check_gstin(cls, v):
+        return _gstin(v)
+
+    @field_validator("phone", "email", mode="before")
+    @classmethod
+    def _blank(cls, v):
+        return v or None
 
 
-class ProductOut(ProductBase, ORM):
-    id: int
-    quantity: int
-    stock_status: str
-    created_at: datetime
+class ItemIn(In):
+    product_id: UUID
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    unit_price: Optional[Decimal] = Field(None, ge=0, max_digits=14, decimal_places=2)
+    discount: Decimal = Field(Decimal("0"), ge=0, max_digits=14, decimal_places=2)  # amount, not %
+    tax_rate: Optional[Decimal] = Field(None, ge=0, le=100)
 
 
-class MovementIn(BaseModel):
-    product_id: int
-    movement_type: Literal["IN", "OUT", "ADJUST"]
-    quantity: int = Field(ge=0, description="IN/OUT: amount (>0). ADJUST: the new counted stock level.")
-    reason: str | None = None
-    reference: str | None = None
+METHODS = Literal["Cash", "UPI", "Bank Transfer", "Card", "Other"]
 
 
-class MovementOut(ORM):
-    id: int
-    product_id: int
-    movement_type: str
-    quantity: int
-    previous_stock: int
-    updated_stock: int
-    reason: str | None
-    reference: str | None
-    user_id: str
-    created_at: datetime
+class PaymentInline(In):
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    method: METHODS = "Cash"
+    reference: Optional[str] = Field(None, max_length=100)
 
 
-class PartyIn(BaseModel):
-    name: str = Field(min_length=1)
-    contact_person: str | None = None
-    phone: str | None = None
-    email: str | None = None
-    address: str | None = None
-    gstin: str | None = None
-    notes: str | None = None
+class PurchaseIn(In):
+    supplier_id: UUID
+    order_date: Optional[date] = None
+    due_date: Optional[date] = None
+    notes: Optional[str] = None
+    status: Literal["Draft", "Pending"] = "Pending"
+    items: List[ItemIn] = Field(min_length=1, max_length=200)
 
 
-class SaleItemIn(BaseModel):
-    product_id: int
-    quantity: int = Field(gt=0)
-    unit_price: Decimal | None = Field(default=None, ge=0)
-    discount: Decimal = Field(default=Decimal(0), ge=0)  # absolute amount on the line
-    tax_rate: Decimal = Field(default=Decimal(0), ge=0, le=100)
+class ReceiveItem(In):
+    item_id: UUID
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
 
 
-Method = Literal["CASH", "UPI", "CARD", "BANK_TRANSFER", "OTHER"]
+class ReceiveIn(In):
+    items: Optional[List[ReceiveItem]] = None  # None => receive everything outstanding
 
 
-class SaleIn(BaseModel):
-    customer_id: int | None = None
-    items: list[SaleItemIn] = Field(min_length=1)
-    paid_amount: Decimal = Field(default=Decimal(0), ge=0)
-    payment_method: Method = "CASH"
-    idempotency_key: str | None = None
+class SaleIn(In):
+    customer_id: Optional[UUID] = None
+    sale_date: Optional[date] = None
+    due_date: Optional[date] = None
+    notes: Optional[str] = None
+    status: Literal["Draft", "Completed"] = "Completed"
+    items: List[ItemIn] = Field(min_length=1, max_length=200)
+    payment: Optional[PaymentInline] = None
 
 
-class SaleItemOut(ORM):
-    product_id: int
-    quantity: int
-    unit_price: Decimal
-    discount: Decimal
-    tax_rate: Decimal
-    line_total: Decimal
+class PaymentIn(In):
+    kind: Literal["sale", "purchase"]
+    doc_id: UUID
+    amount: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    method: METHODS = "Cash"
+    reference: Optional[str] = Field(None, max_length=100)
+    paid_on: Optional[date] = None
+    notes: Optional[str] = None
 
 
-class SaleOut(ORM):
-    id: int
-    invoice_no: str
-    customer_id: int | None
-    subtotal: Decimal
-    discount_total: Decimal
-    tax_total: Decimal
-    total: Decimal
-    paid_amount: Decimal
-    payment_status: str
-    created_at: datetime
-    items: list[SaleItemOut]
+class StockMoveIn(In):
+    product_id: UUID
+    quantity: Decimal = Field(gt=0, max_digits=14, decimal_places=3)
+    reason: Optional[str] = Field(None, max_length=300)
+    unit_cost: Optional[Decimal] = Field(None, ge=0, max_digits=14, decimal_places=2)
 
 
-class PaymentIn(BaseModel):
-    amount: Decimal = Field(gt=0)
-    method: Method = "CASH"
+class AdjustIn(In):
+    product_id: UUID
+    new_quantity: Decimal = Field(ge=0, max_digits=14, decimal_places=3)
+    reason: str = Field(min_length=3, max_length=300)
 
 
-class PurchaseItemIn(BaseModel):
-    product_id: int
-    quantity: int = Field(gt=0)
-    unit_cost: Decimal = Field(ge=0)
-    tax_rate: Decimal = Field(default=Decimal(0), ge=0, le=100)
+class InviteIn(In):
+    email: str = Field(pattern=EMAIL)
+    role: Literal["admin", "staff"] = "staff"
+    permissions: Optional[List[str]] = None
+
+    @field_validator("email")
+    @classmethod
+    def _lower(cls, v):
+        return v.lower()
 
 
-class PurchaseIn(BaseModel):
-    supplier_id: int
-    items: list[PurchaseItemIn] = Field(min_length=1)
-
-
-class ReceiveLine(BaseModel):
-    item_id: int
-    quantity: int = Field(gt=0)
-
-
-class ReceiveIn(BaseModel):
-    lines: list[ReceiveLine] = Field(min_length=1)
-
-
-class PurchaseItemOut(ORM):
-    id: int
-    product_id: int
-    quantity: int
-    received_quantity: int
-    unit_cost: Decimal
-
-
-class PurchaseOut(ORM):
-    id: int
-    po_number: str
-    supplier_id: int
-    status: str
-    total: Decimal
-    paid_amount: Decimal
-    created_at: datetime
-    items: list[PurchaseItemOut]
+class MemberUpdate(In):
+    role: Optional[Literal["admin", "staff"]] = None
+    permissions: Optional[List[str]] = None
+    is_active: Optional[bool] = None
