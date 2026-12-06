@@ -227,13 +227,6 @@ npm run dev
 
 Frontend address: `http://localhost:5173`
 
-## Security
-
-- Environment variables are used for sensitive configuration.
-- Actual `.env` files should never be committed to GitHub.
-- Database credentials and service-role keys must remain private.
-- Authentication and role-based access control are used to protect business operations.
-
 ## Future Improvements
 
 - Complete end-to-end testing of all business workflows
