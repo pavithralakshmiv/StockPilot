@@ -129,4 +129,60 @@ npm run dev
 
 Frontend runs locally at:
 
-`http://localhost
+`http://localhost:5173`
+
+## Project Structure
+
+```text
+StockPilot/
+│
+├── backend/
+│   ├── app/
+│   │   ├── routers/
+│   │   ├── models.py
+│   │   ├── schemas.py
+│   │   ├── database.py
+│   │   ├── config.py
+│   │   ├── deps.py
+│   │   └── main.py
+│   ├── requirements.txt
+│   └── .env.example
+│
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   ├── context/
+│   │   ├── lib/
+│   │   └── pages/
+│   ├── package.json
+│   └── .env.example
+│
+└── README.md
+```
+
+## Current Development Focus
+
+- Completing frontend and backend integration.
+- Resolving deployment and CORS configuration.
+- Testing authentication and business registration.
+- Verifying inventory and transaction workflows.
+- Improving application reliability and user experience.
+
+## Future Improvements
+
+- Complete end-to-end testing.
+- Improve dashboard and reporting features.
+- Enhance inventory analytics.
+- Improve mobile responsiveness.
+- Further strengthen security and error handling.
+
+## Author
+
+**Pavithra Lakshmi V**
+
+
+GitHub: https://github.com/pavithralakshmiv
+
+---
+
+*StockPilot is an ongoing project developed to explore practical software engineering concepts, API development, database management, authentication, and full-stack application development.*
